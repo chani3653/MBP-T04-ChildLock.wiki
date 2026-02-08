@@ -1,0 +1,1 @@
+ 프로젝트 협업을 위한 GitHub 핵심 기능 (Issue, Wiki, PR(Pull Request), Action)에 대해 파악
