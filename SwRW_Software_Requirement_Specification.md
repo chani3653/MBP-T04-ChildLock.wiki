@@ -1,7 +1,8 @@
 # UsecaseDiagram
  
 ![KakaoTalk_20260302_155813068_03](https://github.com/user-attachments/assets/9b4251ad-bec7-437e-b921-a77834936d3a)
-\<img width="1718" height="1331" alt="uml_diagram-페이지-11 drawio" src="https://github.com/user-attachments/assets/d5099a77-784b-4c71-adf1-8bce353cc936" />
+
+<img width="1718" height="1331" alt="uml_diagram-페이지-11 drawio" src="https://github.com/user-attachments/assets/d5099a77-784b-4c71-adf1-8bce353cc936" />
 
 ***
 
