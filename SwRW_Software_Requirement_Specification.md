@@ -1,136 +1,145 @@
-## Use Case Description
+# UsecaseDiagram
+ 
+![KakaoTalk_20260302_155813068_03](https://github.com/user-attachments/assets/9b4251ad-bec7-437e-b921-a77834936d3a)
+
+***
+
+## UC-001: 도어 잠금/해제 제어 (ECL) — Main Success Scenario
+**관련 요구사항:** [REQ-F001], [REQ-NF003], [REQ-NF004], (연계) [REQ-F005], [REQ-F012]
+
+### 개요
+운전자가 운전석 차일드락 버튼을 1회 누르면 BCM/IBU(ECLController)가 현재 잠금 상태를 확인한 뒤 후측 도어(좌/우) 잠금/해제 명령을 CAN으로 전달하고, 각 도어 DCU가 래치 액추에이터를 구동하여 상태를 변경한다. 변경 결과는 클러스터/HUD에 표시된다.
+
+### 선행 조건
+- 차량 전원이 ON(IGN ON) 상태이다.
+- BCM/IBU, CAN 통신, 후측 도어 DCU, 클러스터 표시 기능이 정상 동작한다.
+
+### 기본 흐름 (Basic Flow)
+1. 운전자가 차일드락 버튼을 1회 누른다.  
+2. DriverButtonIF가 ECLController(BCM/IBU)에 `buttonPressed(toggle_signal)`을 전달한다.  
+3. ECLController는 LockState에 `getCurrentState()`로 현재 상태를 조회한다.  
+4. LockState는 `currentState(UNLOCKED/LOCKED)`를 반환한다.  
+5. ECLController는 토글 로직으로 목표 상태를 결정한다.  
+6. ECLController는 CANBusIF에 `sendCommand(LOCK/UNLOCK, target=LEFT+RIGHT)`를 전송한다.  
+7. CANBusIF는 좌측 도어 DCU에 `actuateLatch(LOCK/UNLOCK, doorLeft)`를 전달한다.  
+8. CANBusIF는 우측 도어 DCU에 `actuateLatch(LOCK/UNLOCK, doorRight)`를 전달한다.  
+9. 각 도어 DCU는 래치 액추에이터를 기계적으로 구동한다.  
+10. 좌측 DCU는 `ACK(left_OK)`를 반환한다.  
+11. 우측 DCU는 `ACK(right_OK)`를 반환한다.  
+12. CANBusIF는 `doorACK(left_OK, right_OK)`를 ECLController에 전달한다.  
+13. ECLController는 LockState에 `updateState(newState)`로 상태를 갱신한다.  
+14. ECLController는 ClusterIF에 `displayStatus(state, indicator=ON/OFF)`를 호출한다.  
+15. 클러스터는 표시등 및 메시지를 출력한다.
+
+### 대안 흐름 (Alternative Flow)
+**EF-001.1 시스템 OFF**
+1. 조작 불가 상태로 판단된다.  
+2. 입력을 무시한다.  
+3. 클러스터에 “조작 불가” 메시지를 3초 표시한다.  
+
+**EF-001.2 DCU ACK 미수신**
+1. 좌/우 도어 DCU로부터 응답이 없다.  
+2. BCM/IBU는 DTC를 기록한다.  
+3. 클러스터에 “차일드락 시스템 점검 요망” 표시한다.  
+
+**EF-001.3 액추에이터 걸림(Jamming)**
+1. 도어 DCU가 과전류/과토크를 감지한다.  
+2. NACK를 반환한다.  
+3. BCM/IBU가 오류를 기록하고 경고 표시한다.  
+
+### 사후 조건
+- 성공 시: 도어 잠금 상태가 변경되고 표시와 실제 상태가 일치한다.  
+- 실패 시: 상태 변경이 보장되지 않으며 DTC가 기록된다.
+
+
+![KakaoTalk_20260302_155813068](https://github.com/user-attachments/assets/6e1b7d28-c056-4da7-9857-e820ccdba5d3)
 
 ---
 
-### UC-01: 차일드 락 상태 변경 (운전자 제어)
+## UC-002: 충돌 시 비상 해제 (Emergency Unlock) — Main Success Scenario
+**관련 요구사항:** [REQ-F004], (연계) [REQ-F003], [REQ-F012], [REQ-NF001]
 
-- **관련 요구사항:** [REQ-F001], [REQ-F005], [REQ-NF003], [REQ-NF004]
+### 개요
+에어백 ECU가 충돌 이벤트를 감지하면 BCM/IBU(EmergencyController)가 후측 도어 잠금 상태를 확인하고 비상 해제 명령을 CAN으로 전송하여 좌/우 도어 DCU가 래치를 강제 해제한다.
 
-#### 개요
-운전자가 운전석에서 **좌/우 뒷문 차일드락(ECL)** 상태를 **개별 또는 동시**로 변경한다. 변경 결과는 **클러스터/HUD(또는 도어 LED)** 에 즉시 표시되고, 설정은 **NVM에 저장**되어 재시동 후에도 유지된다.
+### 선행 조건
+- 에어백 ECU 충돌 감지 신호가 유효하다.  
+- BCM/IBU 및 CAN 통신 경로가 사용 가능하다.  
 
-#### 선행 조건
-- 차량 전원 상태가 `IGN ON` 또는 `ACC` 이다.  
-- (확장) `IGN OFF` 이후에도 시스템이 허용하는 시간(예: **최소 10분**) 내라면 조작 가능하다.  
-- 도어 제어 네트워크(CAN/LIN) 통신이 정상이다.
+### 기본 흐름 (Basic Flow)
+1. Airbag ECU가 `broadcastCrashEvent(airbagDeployed=true)`를 발생시킨다.  
+2. EmergencyController가 충돌을 감지한다.  
+3. `storeCrashInfo()`로 충돌 정보를 저장한다.  
+4. `getCurrentState()`로 잠금 상태를 조회한다.  
+5. 잠금 상태일 경우 Emergency Unlock 명령을 생성한다.  
+6. `sendEmergencyUnlock(PRIORITY=HIGHEST, target=ALL_REAR)` 전송한다.  
+7. 좌측 DCU에 `forceUnlatch(doorLeft)` 전달한다.  
+8. 우측 DCU에 `forceUnlatch(doorRight)` 전달한다.  
+9. 도어 DCU는 래치를 강제 해제한다.  
+10. `ACK(UNLOCKED)`를 반환한다.  
+11. LockState를 `EMERGENCY_RELEASED`로 갱신한다.  
 
-#### 기본 흐름 (Basic Flow)
-1. 운전자가 **ECL 좌/우 버튼**(또는 통합 버튼/메뉴)으로 변경 요청을 입력한다.
-2. **BCM**이 입력을 수신하고, 요청을 `Left/Right/Both`, `Lock/Unlock`로 해석한다.
-3. **BCM**이 각 대상 도어의 **Rear DCU(L/R)** 로 차일드락 상태 변경 명령을 전송한다. (CAN)
-4. **Rear DCU(L/R)** 가 도어 래치 내 **Actuator**를 구동하여 목표 상태로 전환한다.
-5. **Rear DCU(L/R)** 가 동작 결과(성공/실패/진단코드)를 **BCM**에 응답한다.
-6. **BCM**이 성공 시 상태를 **NVM에 저장**하고, **Cluster/LED**에 상태 표시를 갱신한다.
-7. 시스템은 사용자에게 변경 완료를 표시한다(아이콘/텍스트/톤 등).
+### 대안 흐름 (Alternative Flow)
+**AF-002.1 CAN 단선**
+- Airbag ECU가 직접 신호로 도어 DCU 해제를 시도한다.
 
-#### 대안 흐름 (Alternative Flow)
-- **A1: 좌/우 개별 제어**
-  1. 운전자가 좌측만 변경 요청을 입력한다.
-  2. BCM은 **Rear DCU(L)** 에만 명령을 전송한다.
-  3. 좌측만 상태가 갱신되고, 표시도 좌측만 반영된다.
+**AF-002.2 경미한 충돌**
+- 5~20초 지연 후 비상 해제 수행한다.
 
-- **A2: 요청 중복/연타**
-  1. 운전자가 짧은 시간 내 다회 입력한다.
-  2. BCM은 마지막 요청만 유효 처리하거나(디바운스), 큐잉 정책에 따라 순차 처리한다.
-  3. 최종 상태가 표시와 일치하도록 정합성을 보장한다.
+### 예외 흐름 (Exception Flow)
+**EF-002.1 액추에이터 파손**
+- 해제 실패 → 구조 요청(eCall) 수행
 
-#### 예외 흐름 (Exception Flow)
-- **E1: 액추에이터 고착/동작 실패**
-  1. Rear DCU가 동작 실패를 감지한다(타임아웃/전류 이상 등).
-  2. BCM은 **경고 표시** 및 **Fail-safe 정책**을 적용한다(예: 기계적 해제 허용/서비스 요구).
-  3. 진단 코드(DTC) 또는 오류 로그를 저장한다.
+**EF-002.2 전자 경로 실패**
+- 기계식 비상 레버 사용 (Out-of-Scope)
 
-#### 후행 조건
-- 변경된 ECL 상태가 **도어 래치에 반영**되고, **표시(UI)** 와 **실제 상태**가 일치한다.
-- 성공 시 설정이 **NVM에 저장**된다.
+### 사후 조건
+- 성공 시: 후측 도어가 비상 해제 상태가 된다.
 
----
-
-### UC-02: 안전 하차 보조(SEA) 연동 개문 통제 (Unlock Inhibit)
-
-- **관련 요구사항:** [REQ-F007], [REQ-NF003], [REQ-NF004]
-
-#### 개요
-후측방(차량/이륜차 등) 접근 위험이 감지되면 시스템이 **뒷좌석 도어 개방을 일시적으로 차단**하여 개문 사고를 예방한다. 위험이 해소되면 **지연 없이(예: 2초 이내)** 개방을 허용한다.
-
-#### 선행 조건
-- SEA 기능이 활성화되어 있다.
-- 후측방 감지 센서(레이더 등) 및 ADAS ECU가 정상 동작한다.
-- 대상 도어가 `Closed` 상태이며, 도어 제어 네트워크가 정상이다.
-
-#### 기본 흐름 (Basic Flow)
-1. 뒷좌석 승객이 내부 핸들/스위치를 조작하여 도어 개방을 시도한다(또는 운전자가 해제를 시도).
-2. **ADAS Radar**가 후측방 접근 물체를 감지하고, 데이터를 **ADAS ECU**로 전달한다.
-3. **ADAS ECU**가 위험도를 판단(TTC 등)하여 `SEA_Risk = TRUE` 를 생성한다.
-4. **ADAS ECU**가 **BCM**에 `Unlock Inhibit(개방 차단)` 신호를 전송한다.
-5. **BCM**은 대상 도어의 **Rear DCU(L/R)** 에 **잠금 유지/해제 차단 명령**을 전송한다.
-6. **Rear DCU(L/R)** 는 래치 상태를 **강제 잠금(Keep Locked)** 으로 유지하여 개방을 차단한다.
-7. **BCM**은 **Cluster/LED + Speaker**로 경고를 출력한다(시각/청각).
-8. 위험이 해소되면(ADAS ECU가 `SEA_Risk = FALSE`) ADAS ECU → BCM으로 해제 허용 신호가 전달된다.
-9. **BCM**은 Rear DCU에 `Unlock Allow` 를 전송하고, 도어 개방이 정상 허용된다.
-
-#### 대안 흐름 (Alternative Flow)
-- **A1: 운전자가 먼저 차일드락을 해제하려는 경우**
-  1. 운전자가 ECL 해제 버튼을 누른다.
-  2. SEA 위험이 TRUE면 BCM이 해제 명령을 **보류**하고 “위험 해소 후 가능” 메시지를 표시한다.
-  3. 위험 해소 시 자동으로 보류된 요청을 처리하거나, 재입력을 요구한다(정책 선택).
-
-- **A2: 오탐(고정물/비차량)로 위험 판단**
-  1. ADAS ECU가 위험으로 판단했으나 실제 위험이 아닌 경우가 발생한다.
-  2. 시스템은 최소 차단 시간/재평가 주기를 두고 빠르게 해제되도록 설계한다(UX 불편 최소화).
-
-#### 예외 흐름 (Exception Flow)
-- **E1: ADAS 센서/ECU 오류**
-  1. ADAS ECU가 오류를 보고하거나 데이터가 비정상이다.
-  2. BCM은 SEA 기능 제한을 표시하고, 기본 정책으로 복귀한다(예: 경고만 제공/차단 미적용 등).
-  3. 진단 코드/이력 저장.
-
-#### 후행 조건
-- 위험 구간에서는 도어가 열리지 않는다.
-- 위험 해소 시 도어 개방이 정상 허용되고, 경고는 종료된다.
+![KakaoTalk_20260302_155813068_01](https://github.com/user-attachments/assets/21d10646-abd1-455c-ad61-d53b791fd9ae)
 
 ---
 
-### UC-03: 차일드 락 활성 상태 오인 방지 알림 (뒷좌석 UX 개선)
+## UC-003: 후석 탑승자 감지 경고 (ROA) — Main Success Scenario
+**관련 요구사항:** [REQ-F008]~[REQ-F011], [REQ-NF005], (연계) [REQ-F012]
 
-- **관련 요구사항:** [REQ-NF004], (연계) [REQ-F006], [REQ-F012]
+### 개요
+차량 시동 OFF 후 잠금 상태에서 ROA 레이더가 미세 움직임과 호흡을 감지하여 탑승자를 판단하고 단계적 경고(클러스터 → 경적/비상등 → 모바일 알림)를 수행한다.
 
-#### 개요
-뒷좌석 승객(어린이/노약자 포함)이 차일드락 활성 상태를 인지하지 못하고 도어를 열려는 경우, 시스템이 **즉시 상태를 안내**하여 불필요한 힘/반복 조작/혼란을 줄인다.
+### 선행 조건
+- 시동 OFF + 차량 잠금 상태
+- ROA 레이더 및 경고 장치 정상 동작
 
-#### 선행 조건
-- 대상 도어의 차일드락(ECL)이 `ON` 상태이다.
-- 도어는 `Closed` 상태이다.
-- 표시/알림 장치(클러스터/도어 LED/스피커)가 정상이다.
+### 기본 흐름 (Basic Flow)
+1. `startDetectionMode()` 수행  
+2. `activateRadar(57~66GHz)` 실행  
+3. 모니터링 루프 시작 (ICE 24h / EV 약 10min)  
+4. `rawSignal(breathAmplitude, bodyMotion)` 수신  
+5. FFT 및 필터링 처리  
+6. `occupantDetected(confidence=HIGH)` 판정  
+7. `storeDetection()`으로 결과 저장  
+8. 1차 경고: 클러스터에 “뒷좌석 탑승자 확인” 표시  
+9. 조치 없으면 2차 경고 진입  
+10. 경적 + 비상등 작동(25초)  
+11. 모바일 알림(SMS/PUSH) 전송  
+12. 반복 모니터링 수행  
 
-#### 기본 흐름 (Basic Flow)
-1. 뒷좌석 승객이 내부 핸들을 당기거나 도어 개방 스위치를 조작한다.
-2. **Rear DCU(L/R)** 가 “ECL ON 상태에서 개방 시도” 이벤트를 감지한다.
-3. Rear DCU는 현재 ECL 상태를 재확인하고, 이벤트를 **BCM**에 보고한다.
-4. **BCM**은 승객에게 상태 안내를 제공한다.
-   - 시각: “차일드락 활성” 아이콘/텍스트(클러스터/도어 LED)
-   - 청각: 안내 톤/음성(옵션)
-5. (옵션) 운전자에게도 동일 이벤트를 짧게 표시하여 상황 인지를 돕는다.
-6. 시스템은 일정 시간 내 반복 시도 시 안내를 강화하거나(단계적), 과도한 알림은 억제한다(스팸 방지).
+### 대안 흐름 (Alternative Flow)
+**AF-003.1 운전자 즉시 대응**
+- 도어 열림/잠금 해제 시 경고 종료
 
-#### 대안 흐름 (Alternative Flow)
-- **A1: 환기 목적 창문 조작(윈도우락 연계)**
-  1. 승객이 창문 스위치를 조작한다.
-  2. 차일드락과 윈도우락이 결합된 설계라면 “창문 조작 제한” 안내도 함께 제공한다.
-  3. 독립 제어 옵션이 있는 경우([REQ-F006]) 운전자는 필요 시 윈도우만 허용할 수 있다(정책).
+### 예외 흐름 (Exception Flow)
+**EF-003.1 센서 자가진단 실패**
+- DTC 기록 후 시스템 비활성화
 
-- **A2: 운전자가 즉시 해제**
-  1. 운전자가 안내를 보고 ECL을 해제한다.
-  2. UC-01 흐름에 따라 상태 변경 및 표시 갱신이 수행된다.
+**EF-003.2 통신 실패**
+- 모바일 알림 실패 시 차량 경고만 반복
 
-#### 예외 흐름 (Exception Flow)
-- **E1: 상태 표시 불일치(표시 ↔ 실제)**
-  1. Rear DCU가 실제 래치 상태와 표시 상태 불일치를 감지한다.
-  2. BCM은 경고를 띄우고 자가진단([REQ-F012])을 수행한다.
-  3. Fail-safe 정책으로 전환(예: 기계적 해제 경로 확보/정비 유도).
+**EF-003.3 배터리 저전압(EV)**
+- 마지막 2차 경고 1회 후 종료
 
-#### 후행 조건
-- 승객은 “잠겨 있어서 안 열리는 상황”을 즉시 이해할 수 있고,
-- 운전자는 이벤트를 인지하여 필요 시 즉시 조치할 수 있다.
+### 사후 조건
+- 성공 시: 단계적 경고 수행 및 감지 기록 저장
+- 실패 시: 경고 제한 및 DTC 기록
 
----
+![KakaoTalk_20260302_155813068_02](https://github.com/user-attachments/assets/7fe49b99-cc5c-40d8-8fb1-986e189641fb)
