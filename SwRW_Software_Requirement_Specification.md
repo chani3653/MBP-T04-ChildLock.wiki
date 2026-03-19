@@ -198,7 +198,7 @@
 <img width="1631" height="2542" alt="uml_diagram-UC-003 후석 탑승자 감지 (ROA) drawio" src="https://github.com/user-attachments/assets/fb470cb7-6355-47bd-825e-79a18996f8a1" />
 
 ## 공통
-- **상황 F**: 제어기 전원이 갑자기 나간다면 도어는 잠겨야 할까, 풀려야 할까?
+- **상황 F**: 제어기 전원이 갑자기 나간다면 도어의 잠금해제 유무
 
 | UC | 위험 시나리오 | Failure Mode | 상세 설명 | 대응 방안 (Safety Design) |
 |---|---|---|---|---|
